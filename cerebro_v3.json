@@ -95,6 +95,13 @@
         "#dicasdecompras",
         "#decoraçãodenatal"
       ]
+    },
+    "Protetor Solar": {
+      "tags_obrigatorias": [
+        "#achados",
+        "#dicasdodia",
+        "#protetorsolar"
+      ]
     }
   }
 }
