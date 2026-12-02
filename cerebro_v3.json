@@ -102,6 +102,13 @@
         "#dicasdodia",
         "#protetorsolar"
       ]
+    },
+    "MODA KPOP": {
+      "tags_obrigatorias": [
+        "#achados",
+        "#dicasdodia",
+        "#modakpop"
+      ]
     }
   }
 }
