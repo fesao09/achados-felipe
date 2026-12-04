@@ -2,7 +2,7 @@
 """
 Achados do Felipe - Dashboard Oficial (app.py)
 Autor: Felipe de Oliveira Gonçalves (@achadosfelipe01)
-Persistência em Nuvem via GitHub API + Copy Contextual Sem Clichês
+Persistência em Nuvem via GitHub API + Copy Contextual + Tradução & Ajuste de Prompt
 """
 
 import base64
@@ -175,7 +175,7 @@ def salvar_banco(dados, msg="Atualiza banco_achados.json"):
 def carregar_cerebro(forcar_nuvem=False):
   padrao = {
       "configuracao_geral": {
-          "versao": "25.0",
+          "versao": "26.0",
           "objetivo": "Matriz de inteligência de conteúdo contextual",
       },
       "categorias_e_regras": {
@@ -348,6 +348,93 @@ def finalizar_prompt_video(prompt_bruto):
   return p
 
 
+def traduzir_prompt_para_ptbr(prompt_en):
+  """Gera tradução clara do prompt em inglês para português do Brasil."""
+  p_en = (prompt_en or "").strip()
+  if not p_en:
+    return ""
+  if IA_DISPONIVEL:
+    for modelo_nome in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+      try:
+        res = client.models.generate_content(
+            model=modelo_nome,
+            contents=(
+                "Traduza o prompt de vídeo abaixo para um português do Brasil"
+                " natural e direto, mantendo os termos técnicos de câmera"
+                " ou cenas de forma clara para o criador entender o que vai"
+                " acontecer no vídeo. Responda APENAS com a tradução:\n\n"
+                + p_en
+            ),
+        ).text.strip()
+        if res:
+          return res
+      except Exception:
+        continue
+  return (
+      "Tradução resumida (modo offline): Vídeo vertical 9:16 com estética"
+      " UGC realista, foco no uso do produto no dia a dia, sem película"
+      " falsa ou giro indevido, e com textos/narração em português do Brasil"
+      " (pt-BR)."
+  )
+
+
+def refazer_prompt_com_ajuste(
+    prompt_atual, traducao_atual, instrucao_ajuste, nome_longo
+):
+  """Refaz o prompt em inglês e a tradução em pt-BR aplicando o ajuste pedido pelo usuário."""
+  ajuste = (instrucao_ajuste or "").strip()
+  if not ajuste:
+    return prompt_atual, traducao_atual
+  if IA_DISPONIVEL:
+    for modelo_nome in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+      try:
+        res = client.models.generate_content(
+            model=modelo_nome,
+            contents=f"""Você é um diretor de cena especialista em prompts de vídeo UGC (9:16).
+Produto: {nome_longo}
+Prompt atual em inglês:
+{prompt_atual}
+
+Ajuste solicitado pelo criador:
+{ajuste}
+
+Regras:
+- Mantenha o prompt final em inglês, claro e pronto para geradores de vídeo (como Google Flow).
+- Nunca inclua "peeling off protective film" nem tela em tampa traseira.
+- Garanta no final: "Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in Brazilian Portuguese (pt-BR)."
+- Em seguida, forneça a tradução completa e natural em Português do Brasil.
+
+Responda EXATAMENTE neste formato:
+PROMPT_EN: ...
+TRADUCAO_PT: ...""",
+        ).text
+        p_en = prompt_atual
+        t_pt = traducao_atual
+        modo = None
+        for linha in res.split("\n"):
+          s = linha.strip()
+          if s.upper().startswith("PROMPT_EN:"):
+            modo = "en"
+            p_en = s.split(":", 1)[1].strip()
+          elif s.upper().startswith("TRADUCAO_PT:"):
+            modo = "pt"
+            t_pt = s.split(":", 1)[1].strip()
+          elif modo == "en" and s:
+            p_en += " " + s
+          elif modo == "pt" and s:
+            t_pt += " " + s
+        p_en_limpo = finalizar_prompt_video(p_en)
+        return p_en_limpo, t_pt
+      except Exception:
+        continue
+
+  p_fallback = finalizar_prompt_video(
+      f"{prompt_atual} Adjustment requested: {ajuste}."
+  )
+  t_fallback = traduzir_prompt_para_ptbr(p_fallback)
+  return p_fallback, t_fallback
+
+
 # --- MONTADOR DE LEGENDA SHOPEE VÍDEO (<= 150 CHARS, SEM LINK, COM HASHTAGS) ---
 def montar_legenda_shopee_video(nome_curto, beneficio_curto, tags_lista):
   """
@@ -370,7 +457,11 @@ def montar_legenda_shopee_video(nome_curto, beneficio_curto, tags_lista):
     ]:
       tags_unicas.append(t_limpa)
 
-  base_texto = f"{beneficio_curto.strip()} 👇" if beneficio_curto else f"Olha esse {nome_curto} na sacolinha 👇"
+  base_texto = (
+      f"{beneficio_curto.strip()} 👇"
+      if beneficio_curto
+      else f"Olha esse {nome_curto} na sacolinha 👇"
+  )
   if len(base_texto) > 110:
     base_texto = f"{nome_curto[:45].strip()} na sacolinha 👇"
 
@@ -524,15 +615,19 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
     )
     beneficio_curto = "Prático, rápido e pronto pro uso diário"
     insight_formato = (
-        "🎬 FORMATO IDEAL: VÍDEO DEMONSTRATIVO (Uso real em cena, sem"
-        " película falsa na tampa traseira)."
+        "🎬 FORMATO IDEAL: DOIS CORTES LIMPOS (1º traseira/uso no teclado,"
+        " 2º visão parcial da tela, sem giro mágico nem película)."
     )
     prompt_base_ia = (
-        "Vertical 9:16 UGC video showing a person using"
-        f" {nome_puro[:45]} in a clean home setup, natural ambient"
-        " lighting, crisp close-up of real everyday use, solid clean outer"
-        " casing with no back screen or peeling film, keeping exact hardware"
-        " appearance unchanged. "
+        "Vertical 9:16 UGC style video, natural daylight, captured on a"
+        " smartphone camera. Two clean cuts in a modern workspace: first cut"
+        f" shows the sleek back lid and profile of {nome_puro[:35]} on a"
+        " desk with a person seated calmly behind it and hands on the"
+        " keyboard; second cut transitions smoothly to an angle showing part"
+        " of the front screen in use with the person looking directly at the"
+        " device screen the entire time, never looking away to the side."
+        " Keep the exact appearance, colors, and proportions faithful to the"
+        " reference, with no peeling film and no screen on the back lid. "
         + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
@@ -656,19 +751,16 @@ def gerar_textos_hibridos(
     base_tags = ["#achadostiktok", "#tiktokshopbrasil", "#achados"]
     cta_tiktok = "na sacolinha laranja aqui embaixo"
     cta_insta = "no link da bio (direto no TikTok Shop)"
-    cta_curto = f"{nome_curto} no TikTok Shop 👇"
   elif plataforma == "Shopee":
     tags_filtradas = [t for t in raw_tags if "tiktok" not in t.lower()]
     base_tags = ["#achadosshopee", "#shopeebrasil", "#achados"]
     cta_tiktok = "no link da bio / sacolinha"
     cta_insta = "no link da bio (oferta na Shopee)"
-    cta_curto = f"{nome_curto} na Shopee 👇"
   else:
     tags_filtradas = raw_tags
     base_tags = ["#achados", "#dicasdecompras", "#achadinhos"]
     cta_tiktok = "no link da bio / sacolinha"
     cta_insta = "no link da bio"
-    cta_curto = f"{nome_curto} no link 👇"
 
   tags_finais = []
   for t in base_tags + tags_filtradas:
@@ -699,7 +791,7 @@ COMO ESTRUTURAR A COPY:
 - Corpo: Explique em linguagem falada e natural por que esse item específico funciona na prática sem parecer texto de catálogo.
 - CTA: Chamada clara para {cta_tiktok} (TikTok) ou {cta_insta} (Instagram).
 
-GERE OS 8 CAMPOS ABAIXO:
+GERE OS 9 CAMPOS ABAIXO:
 1. TIK_TITULO: Gancho viral curto para abrir o vídeo no TikTok/Reels (máximo 55 caracteres).
 2. TIK_LEGENDA: Legenda estilo criador real para TikTok, chamando para {cta_tiktok} e fechando com: {tags}.
 3. INSTA_TITULO: Headline forte para capa de Reels ou primeiro card de carrossel no Instagram.
@@ -707,7 +799,8 @@ GERE OS 8 CAMPOS ABAIXO:
 5. PIN_TITULO: Título limpo e forte para SEO no Pinterest (até 100 caracteres), focado em como o público busca o produto, sem parênteses robóticos de plataforma.
 6. PIN_DESCRICAO: Descrição completa para SEO no Pinterest (700 a 850 caracteres), detalhando especificações, situações de uso, benefício prático, link direto {link} e tags: {tags}.
 7. SHP_LEGENDA: Legenda curta, rápida e chamativa para Shopee Vídeo (o produto JÁ vai anexado no vídeo, então NÃO coloque link/URL!). Combine frase chamativa + hashtags relevantes até no máximo 150 caracteres no total.
-8. PROMPT_IA: Prompt detalhado em inglês (formato vertical 9:16) para gerar vídeo UGC de experimentação/uso real/narração com avatar do produto '{nome_longo}' no dia a dia, mantendo 100% da aparência, cores, logos e formato do produto idênticos ao original, sem promessas enganosas. Não inclua "peeling off protective film" nem tela em tampa traseira, e finalize indicando que textos na tela ou narração/fala devem ser em Português do Brasil (pt-BR).
+8. PROMPT_IA: Avalie se o produto pede formato curto direto (7–10s) ou estrutura com mais cenas/cortes (para montagem de ~15s quando aplicável, como notebooks/eletrônicos/kits). Escreva o prompt detalhado em inglês (formato vertical 9:16) para vídeo UGC / narração com avatar do produto '{nome_longo}', mantendo 100% da aparência, cores, logos e formato do produto idênticos ao original. Nunca inclua "peeling off protective film" nem tela em tampa traseira, e finalize com: "Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in natural Brazilian Portuguese (pt-BR)."
+9. TRADUCAO_PROMPT: Tradução clara e fiel em Português do Brasil do PROMPT_IA para o criador entender facilmente o que acontece na cena.
 
 Responda EXATAMENTE no formato CHAVE: VALOR (cada chave iniciando uma linha):
 TIK_TITULO: ...
@@ -717,7 +810,8 @@ INSTA_LEGENDA: ...
 PIN_TITULO: ...
 PIN_DESCRICAO: ...
 SHP_LEGENDA: ...
-PROMPT_IA: ..."""
+PROMPT_IA: ...
+TRADUCAO_PROMPT: ..."""
 
     for modelo_nome in ["gemini-2.5-flash", "gemini-2.0-flash"]:
       try:
@@ -734,6 +828,7 @@ PROMPT_IA: ..."""
             "PIN_DESCRICAO": "",
             "SHP_LEGENDA": "",
             "PROMPT_IA": "",
+            "TRADUCAO_PROMPT": "",
         }
         chave_atual = None
         for linha in res.split("\n"):
@@ -763,6 +858,11 @@ PROMPT_IA: ..."""
           prompt_ok = finalizar_prompt_video(
               campos["PROMPT_IA"] if campos["PROMPT_IA"] else prompt_fallback_ia
           )
+          traducao_ok = (
+              campos["TRADUCAO_PROMPT"].strip()
+              if campos["TRADUCAO_PROMPT"].strip()
+              else traduzir_prompt_para_ptbr(prompt_ok)
+          )
 
           return (
               f"IA Estratégica ({plataforma} | {modelo_nome}) 🤖",
@@ -774,6 +874,7 @@ PROMPT_IA: ..."""
               campos["PIN_DESCRICAO"],
               shp_ok,
               prompt_ok,
+              traducao_ok,
           )
       except Exception as e:
         erro_ia_detalhe = str(e)
@@ -803,6 +904,7 @@ PROMPT_IA: ..."""
 
   shp_leg = montar_legenda_shopee_video(nome_curto, beneficio_curto, tags_finais)
   prompt_ia = finalizar_prompt_video(prompt_fallback_ia)
+  traducao_ia = traduzir_prompt_para_ptbr(prompt_ia)
   motivo_fallback = (
       f" | Motivo IA: {erro_ia_detalhe[:120]}" if erro_ia_detalhe else ""
   )
@@ -820,6 +922,7 @@ PROMPT_IA: ..."""
       pin_desc,
       shp_leg,
       prompt_ia,
+      traducao_ia,
   )
 
 
@@ -901,6 +1004,7 @@ if menu == "🎬 Gerar":
               pin_desc,
               shp_leg,
               prompt_ia,
+              traducao_ia,
           ) = gerar_textos_hibridos(
               n_curto,
               n_longo,
@@ -930,6 +1034,8 @@ if menu == "🎬 Gerar":
               "pin_descricao": pin_desc,
               "shp_legenda": shp_leg,
               "prompt_ia": prompt_ia,
+              "traducao_prompt": traducao_ia,
+              "prompt_aprovado": False,
               "status": "Pendente 🟡",
           })
           banco["conteudos"] = lista_conteudos
@@ -950,13 +1056,19 @@ elif menu == "📋 Pendentes":
     ):
       prod_info = mapa_produtos.get(row.get("produto_id"), {})
       nome_p = prod_info.get("nome_curto", "Produto")
+      nome_longo_p = prod_info.get("nome", nome_p)
       status_ico = (
           "✔️ Concluído"
           if "Concluído" in str(row.get("status", ""))
           else "🟡 Pendente"
       )
+      aprov_badge = (
+          " | Prompt Aprovado ✅" if row.get("prompt_aprovado") else ""
+      )
 
-      with st.expander(f"[{status_ico}] {nome_p} (ID: {row.get('id')})"):
+      with st.expander(
+          f"[{status_ico}] {nome_p} (ID: {row.get('id')}){aprov_badge}"
+      ):
         st.info(f"💡 {row.get('estrategia_ia', '')}")
 
         st.markdown("**TikTok Gancho**")
@@ -981,8 +1093,55 @@ elif menu == "📋 Pendentes":
         st.markdown(f"**Legenda Curta Shopee ({len(shp_txt)}/150 caracteres)**")
         st.code(shp_txt, language="text")
 
-        st.markdown("**🎥 Prompt de Vídeo / B-Roll (Para IA)**")
-        st.code(row.get("prompt_ia") or "", language="text")
+        prompt_atual = row.get("prompt_ia") or ""
+        traducao_atual = row.get("traducao_prompt") or traduzir_prompt_para_ptbr(
+            prompt_atual
+        )
+
+        st.markdown(
+            "**🎥 Prompt de Vídeo / B-Roll (Para IA — Inglês + pt-BR)**"
+        )
+        st.code(prompt_atual, language="text")
+
+        st.markdown("**🌐 Tradução do Prompt (Português do Brasil)**")
+        st.code(traducao_atual, language="text")
+
+        ajuste_txt = st.text_input(
+            "Ajuste fino no prompt (opcional — só gera ao clicar em Refazer):",
+            placeholder=(
+                "Ex: deixar em 2 cenas com traseira e tela, sem olhar para o"
+                " lado"
+            ),
+            key=f"ajuste_prompt_{row['id']}",
+        )
+        col_aj1, col_aj2 = st.columns(2)
+        with col_aj1:
+          if st.button(
+              "Refazer Prompt com Ajuste 🔄", key=f"btn_aj_{row['id']}"
+          ):
+            novo_p, nova_t = refazer_prompt_com_ajuste(
+                prompt_atual, traducao_atual, ajuste_txt, nome_longo_p
+            )
+            for item in lista_conteudos:
+              if item.get("id") == row.get("id"):
+                item["prompt_ia"] = novo_p
+                item["traducao_prompt"] = nova_t
+                item["prompt_aprovado"] = False
+            banco["conteudos"] = lista_conteudos
+            salvar_banco(banco, msg=f"Ajusta prompt roteiro #{row['id']}")
+            st.rerun()
+        with col_aj2:
+          if st.button(
+              "Aprovar Prompt ✅", key=f"btn_aprov_{row['id']}"
+          ):
+            for item in lista_conteudos:
+              if item.get("id") == row.get("id"):
+                item["prompt_aprovado"] = True
+                if not item.get("traducao_prompt"):
+                  item["traducao_prompt"] = traducao_atual
+            banco["conteudos"] = lista_conteudos
+            salvar_banco(banco, msg=f"Aprova prompt roteiro #{row['id']}")
+            st.rerun()
 
         st.markdown("---")
         c1, c2 = st.columns(2)
@@ -1115,8 +1274,8 @@ elif menu == "🧠 Treinamento":
 elif menu == "🧬 Auto-Evolução":
   st.markdown("### 🧬 Painel de Auto-Evolução")
   st.info(
-      "Módulo ativo: Sincronização em nuvem via GitHub API, tags, plataformas e"
-      " grupos."
+      "Módulo ativo: Sincronização GitHub, tradução pt-BR do prompt, ajuste"
+      " sob demanda e aprovação de prompt."
   )
 
 elif menu == "📊 Dashboard":
