@@ -175,7 +175,7 @@ def salvar_banco(dados, msg="Atualiza banco_achados.json"):
 def carregar_cerebro(forcar_nuvem=False):
   padrao = {
       "configuracao_geral": {
-          "versao": "24.0",
+          "versao": "25.0",
           "objetivo": "Matriz de inteligência de conteúdo contextual",
       },
       "categorias_e_regras": {
@@ -327,41 +327,62 @@ def tentar_extrair_titulo_por_url(url):
   return ""
 
 
-# --- MONTADOR INTELIGENTE DE LEGENDA CURTA (<= 150 CARACTERES COM HASHTAGS) ---
-def montar_legenda_curta_150(nome_curto, beneficio_curto, link, tags_lista):
-  """Garante legenda atrativa + link + hashtags estritamente abaixo de 150 caracteres."""
-  limite = 148
-  # Seleciona 2 hashtags curtas e relevantes
-  tags_curtas = [t for t in tags_lista if len(t) <= 18][:2]
-  if not tags_curtas:
-    tags_curtas = ["#achados", "#ofertas"]
-  tags_str = " ".join(tags_curtas)
+# --- AJUSTES DE PROMPT DE VÍDEO (PT-BR + SEM ALUCINAÇÃO DE PELÍCULA) ---
+REGRA_PTBR_VIDEO = (
+    "Any on-screen text, labels, UI elements, or spoken narration/voiceover"
+    " must be strictly in natural Brazilian Portuguese (pt-BR)."
+)
 
-  # Tenta formato completo: Benefício + Link + Hashtags
-  candidato_1 = f"{beneficio_curto} 👇\n{link}\n{tags_str}"
-  if len(candidato_1) <= limite:
-    return candidato_1
 
-  # Tenta formato com nome curto + Link + Hashtags
-  candidato_2 = f"{nome_curto} 👇\n{link}\n{tags_str}"
-  if len(candidato_2) <= limite:
-    return candidato_2
+def finalizar_prompt_video(prompt_bruto):
+  """Evita alucinação de película em tampas/traseiras e garante pt-BR em falas/textos."""
+  p = (prompt_bruto or "").strip()
+  p = re.sub(
+      r",?\s*peeling off (the )?protective film",
+      "",
+      p,
+      flags=re.IGNORECASE,
+  )
+  if "brazilian portuguese" not in p.lower() and "pt-br" not in p.lower():
+    p = p.rstrip(".") + ". " + REGRA_PTBR_VIDEO
+  return p
 
-  # Ajusta o texto antes do link para caber exatamente com link + hashtags
-  fixo = f" 👇\n{link}\n{tags_str}"
-  espaco_texto = limite - len(fixo)
-  if espaco_texto >= 12:
-    texto_cortado = nome_curto[:espaco_texto].rstrip(" ,.-:")
-    return f"{texto_cortado}{fixo}"
 
-  # Fallback caso o link seja muito longo: prioriza texto + 1 hashtag + link
-  tag_unica = tags_curtas[0]
-  fixo_min = f"\n{link} {tag_unica}"
-  espaco_min = limite - len(fixo_min)
-  if espaco_min >= 8:
-    return f"{nome_curto[:espaco_min].rstrip()}{fixo_min}"
+# --- MONTADOR DE LEGENDA SHOPEE VÍDEO (<= 150 CHARS, SEM LINK, COM HASHTAGS) ---
+def montar_legenda_shopee_video(nome_curto, beneficio_curto, tags_lista):
+  """
+  Monta legenda curta e chamativa para Shopee Vídeo (sem URL, pois o produto já vai no vídeo)
+  com hashtags relevantes até no máximo 150 caracteres.
+  """
+  limite = 150
+  tags_padrao = [
+      "#achadosshopee",
+      "#shopeebrasil",
+      "#achadinhos",
+      "#ofertas",
+      "#dicasdecompras",
+  ]
+  tags_unicas = []
+  for t in tags_lista + tags_padrao:
+    t_limpa = t.strip()
+    if t_limpa.startswith("#") and t_limpa.lower() not in [
+        x.lower() for x in tags_unicas
+    ]:
+      tags_unicas.append(t_limpa)
 
-  return f"{nome_curto[:30]} 👇\n{link}"[:limite]
+  base_texto = f"{beneficio_curto.strip()} 👇" if beneficio_curto else f"Olha esse {nome_curto} na sacolinha 👇"
+  if len(base_texto) > 110:
+    base_texto = f"{nome_curto[:45].strip()} na sacolinha 👇"
+
+  texto_final = base_texto
+  for tag in tags_unicas:
+    candidato = f"{texto_final} {tag}"
+    if len(candidato) <= limite:
+      texto_final = candidato
+    else:
+      break
+
+  return texto_final[:limite].strip()
 
 
 # --- EXTRATOR DE ATRIBUTOS E CONTEXTO POR TIPO DE PRODUTO ---
@@ -395,12 +416,6 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
   if not link_puro:
     link_puro = texto_bruto.strip()
 
-  palavras = nome_puro.split()
-  nome_curto = " ".join(palavras[:6]).rstrip(",-:")
-  if not nome_curto:
-    nome_curto = "Achado Imperdível"
-    nome_puro = "Produto"
-
   t_lower = nome_puro.lower()
 
   if any(
@@ -410,8 +425,6 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
           "tenis",
           "fila",
           "olympikus",
-          "nike",
-          "adidas",
           "sneaker",
           "calçado",
           "calcado",
@@ -425,15 +438,13 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
           "vestuario",
           "roupa",
           "short",
-          "mochila",
       ]
   ):
-    angulo_copy = "conforto, leveza no pé/corpo e versatilidade para o dia a dia"
+    angulo_copy = "conforto, leveza e uso real na rotina"
     frase_destaque = (
-        "Leve, confortável e versátil para encarar caminhada, treino ou a"
-        " correria do dia a dia."
+        "Leveza e caimento prático para encarar a rotina, treino ou caminhada."
     )
-    beneficio_curto = f"{nome_curto}: leve e confortável pro dia a dia"
+    beneficio_curto = "Leve, confortável e fácil de encaixar na rotina"
     insight_formato = (
         "🎬 FORMATO IDEAL: VÍDEO VIRAL DE EXPERIMENTAÇÃO (Uso real em"
         " movimento, mantendo 100% da aparência original)."
@@ -445,11 +456,13 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
         " Keep the exact product design, colors, stitching, logos, and shape"
         " identical with zero alteration. Smooth natural camera tracking,"
         " realistic daylight, authentic everyday lifestyle vibe, crisp focus,"
-        " no misleading claims."
+        " no misleading claims. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
-        "Vestuário/Calçado: focar em conforto, caimento, leveza e uso real na"
-        " rotina, sem promessas médicas."
+        "Vestuário/Calçado: focar em experimentação real no dia a dia,"
+        " conforto na rotina e fidelidade visual do item, sem promessas"
+        " médicas."
     )
   elif any(
       k in t_lower
@@ -466,15 +479,14 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
           "skincare",
           "creamy",
           "cerave",
-          "hidratante",
       ]
   ):
-    angulo_copy = "textura leve, absorção rápida e praticidade na rotina de autocuidado"
+    angulo_copy = "textura leve, absorção rápida e rotina prática"
     frase_destaque = (
-        "Textura leve que espalha fácil, absorve rápido e encaixa sem"
-        " complicação na rotina diária."
+        "Textura leve que absorve rápido e encaixa fácil na rotina diária de"
+        " cuidados com a pele."
     )
-    beneficio_curto = f"{nome_curto}: textura leve na rotina"
+    beneficio_curto = "Textura leve que absorve rápido na rotina"
     insight_formato = (
         "📸 FORMATO IDEAL: VÍDEO DE ROTINA OU CARROSSEL (Textura e aplicação"
         " real, sem promessas clínicas)."
@@ -483,7 +495,8 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
         f"Vertical 9:16 UGC product video of {nome_puro[:45]} on a clean"
         " minimalist bathroom counter, soft natural morning light,"
         " authentic texture close-up, calm daily skincare routine aesthetic,"
-        " keeping packaging identical, no medical claims."
+        " keeping packaging identical, no medical claims. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
         "Skincare/Dermocosmético: PROIBIDO prometer cura, tratamento de"
@@ -493,38 +506,37 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
   elif any(
       k in t_lower
       for k in [
+          "macbook",
+          "notebook",
+          "laptop",
           "controle",
           "xbox",
           "playstation",
           "joystick",
           "gamer",
-          "fone",
-          "bluetooth",
-          "carregador",
-          "power bank",
-          "suporte",
-          "led",
-          "usb",
+          "console",
       ]
   ):
-    angulo_copy = "resposta rápida, compatibilidade e praticidade no setup ou celular"
+    angulo_copy = "pegada firme, resposta rápida e uso fluido no dia a dia"
     frase_destaque = (
-        "Conexão rápida, encaixe firme e funcionalidade real para facilitar o"
-        " uso no dia a dia."
+        "Resposta rápida, acabamento caprichado e praticidade real no uso"
+        " diário."
     )
-    beneficio_curto = f"{nome_curto}: prático e funcional no uso"
+    beneficio_curto = "Prático, rápido e pronto pro uso diário"
     insight_formato = (
-        "🎬 FORMATO IDEAL: VÍDEO DEMONSTRATIVO (Unboxing rápido, encaixe e"
-        " funcionamento na prática)."
+        "🎬 FORMATO IDEAL: VÍDEO DEMONSTRATIVO (Uso real em cena, sem"
+        " película falsa na tampa traseira)."
     )
     prompt_base_ia = (
-        "Vertical 9:16 UGC video showing hands holding and testing"
-        f" {nome_puro[:45]} in a clean modern setup, natural ambient"
-        " lighting, crisp close-up of details and finish, keeping exact"
-        " hardware appearance unchanged."
+        "Vertical 9:16 UGC video showing a person using"
+        f" {nome_puro[:45]} in a clean home setup, natural ambient"
+        " lighting, crisp close-up of real everyday use, solid clean outer"
+        " casing with no back screen or peeling film, keeping exact hardware"
+        " appearance unchanged. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
-        "Tech/Eletrônicos: destacar ergonomia, compatibilidade e uso real sem"
+        "Games/Eletrônicos: destacar ergonomia, compatibilidade e uso real sem"
         " exageros."
     )
   elif any(
@@ -536,39 +548,38 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
           "infantil",
           "salon line",
           "litro",
-          "escova",
-          "creme",
       ]
   ):
-    angulo_copy = "praticidade no banho, rendimento da embalagem e cuidado diário"
+    angulo_copy = "bom rendimento e praticidade na rotina de cuidados"
     frase_destaque = (
-        "Embalagem prática com ótimo rendimento para facilitar a rotina de"
-        " cuidados com os fios."
+        "Embalagem de 1 litro com bom rendimento para a rotina de cuidados"
+        " capilares."
     )
-    beneficio_curto = f"{nome_curto}: rende muito no dia a dia"
+    beneficio_curto = "Rendimento alto e praticidade no dia a dia"
     insight_formato = (
-        "🎬 FORMATO IDEAL: VÍDEO DE USO E RENDIMENTO (Mostrar o tamanho real"
-        " e consistência)."
+        "🎬 FORMATO IDEAL: VÍDEO DE ECONOMIA E ESCALA (Mostrar o tamanho real"
+        " dos frascos de 1L)."
     )
     prompt_base_ia = (
         f"Vertical 9:16 UGC video showing {nome_puro[:45]} in a bright modern"
-        " bathroom, natural lighting, emphasizing the bottle size and clean"
-        " packaging identical to reference, authentic everyday aesthetic."
+        " bathroom, natural lighting, emphasizing the large 1L bottle size and"
+        " clean packaging identical to reference, authentic everyday"
+        " aesthetic. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
         "Cabelos: destacar rendimento, tamanho e cuidado diário sem promessas"
         " milagrosas."
     )
   elif any(
-      k in t_lower
-      for k in ["trento", "chocolate", "wafer", "doce", "snack", "café", "cafe"]
+      k in t_lower for k in ["trento", "chocolate", "wafer", "doce", "snack"]
   ):
-    angulo_copy = "sabor, crocância e aquela pausa gostosa no meio do dia"
+    angulo_copy = "textura, sabor e pausa gostosa no dia a dia"
     frase_destaque = (
-        "Crocância na medida certa e recheio cremoso para acompanhar o café ou"
-        " matar a vontade de doce."
+        "Crocância na medida certa e recheio cremoso para acompanhar a pausa"
+        " do café."
     )
-    beneficio_curto = f"{nome_curto}: crocante e cremoso na medida"
+    beneficio_curto = "Crocante e cremoso na medida certa"
     insight_formato = (
         "📸 FORMATO IDEAL: VÍDEO CURTO DE PAUSA (Close na textura e consumo"
         " real)."
@@ -576,29 +587,37 @@ def limpar_e_extrair_shopee(texto_bruto, titulo_manual=""):
     prompt_base_ia = (
         f"Vertical 9:16 close-up lifestyle video of {nome_puro[:45]} next to a"
         " cup of coffee on a clean table, soft natural side lighting, crisp"
-        " macro texture, keeping exact packaging design unchanged."
+        " macro texture, keeping exact packaging design unchanged. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = "Alimentos: foco em sabor, crocância e momento de consumo."
   else:
-    angulo_copy = "praticidade, economia de tempo e solução direta na rotina"
+    angulo_copy = "utilidade prática e solução rápida na rotina"
     frase_destaque = (
-        "Design inteligente que facilita a rotina e resolve uma tarefa chata"
-        " em poucos segundos."
+        "Solução prática que resolve um perrengue real do dia a dia com"
+        " facilidade."
     )
-    beneficio_curto = f"{nome_curto}: facilita muito a rotina"
+    beneficio_curto = "Resolve na prática e facilita a rotina"
     insight_formato = (
         "🎬 FORMATO IDEAL: VÍDEO DE DEMONSTRAÇÃO PRÁTICA (Mostrar o produto"
-        " funcionando na prática)."
+        " resolvendo o problema na prática)."
     )
     prompt_base_ia = (
         f"Vertical 9:16 UGC lifestyle video showing {nome_puro[:45]} in real"
         " everyday use, natural daylight, clean home environment, keeping"
-        " exact product appearance unchanged, authentic handheld camera feel."
+        " exact product appearance unchanged, authentic handheld camera feel. "
+        + REGRA_PTBR_VIDEO
     )
     aviso_seguranca = (
         "Geral: copy direta, sem clichês vazios e fiel ao que o produto"
         " realmente entrega."
     )
+
+  palavras = nome_puro.split()
+  nome_curto = " ".join(palavras[:6]).rstrip(",-:")
+  if not nome_curto:
+    nome_curto = "Achado Imperdível"
+    nome_puro = "Produto"
 
   return (
       nome_puro,
@@ -637,16 +656,19 @@ def gerar_textos_hibridos(
     base_tags = ["#achadostiktok", "#tiktokshopbrasil", "#achados"]
     cta_tiktok = "na sacolinha laranja aqui embaixo"
     cta_insta = "no link da bio (direto no TikTok Shop)"
+    cta_curto = f"{nome_curto} no TikTok Shop 👇"
   elif plataforma == "Shopee":
     tags_filtradas = [t for t in raw_tags if "tiktok" not in t.lower()]
     base_tags = ["#achadosshopee", "#shopeebrasil", "#achados"]
     cta_tiktok = "no link da bio / sacolinha"
     cta_insta = "no link da bio (oferta na Shopee)"
+    cta_curto = f"{nome_curto} na Shopee 👇"
   else:
     tags_filtradas = raw_tags
-    base_tags = ["#achados", "#dicasdodia", "#achadinhos"]
+    base_tags = ["#achados", "#dicasdecompras", "#achadinhos"]
     cta_tiktok = "no link da bio / sacolinha"
     cta_insta = "no link da bio"
+    cta_curto = f"{nome_curto} no link 👇"
 
   tags_finais = []
   for t in base_tags + tags_filtradas:
@@ -656,33 +678,36 @@ def gerar_textos_hibridos(
 
   erro_ia_detalhe = ""
   if usar_ia_forcado and IA_DISPONIVEL:
-    prompt = f"""Você é o redator principal do perfil "Achados do Felipe" (@achadosfelipe01).
-Escreva como um criador real conversando direto com o público: natural, observador, sem exagero de vendedor e adaptado ao tipo exato do produto.
+    prompt = f"""Você é o estrategista sênior de conteúdo do canal "Achados do Felipe" (Felipe de Oliveira Gonçalves).
+Seu estilo de escrita é idêntico ao de um criador experiente conversando direto com o seguidor: afiado, direto ao ponto, focado em utilidade prática, quebra de objeção e naturalidade.
 
-REGRAS CRÍTICAS DE QUALIDADE (LEIA COM ATENÇÃO):
-1. PROIBIDO REPETIR MULETAS DE PREÇO: NÃO fique dizendo "sem gastar uma fortuna", "cansado de pagar caro", "custo-benefício" ou "não vai gastar" em todo produto! Adapte o gancho ao benefício real do item ({angulo_copy}). Só mencione preço/economia se o produto for um kit grande, embalagem econômica ou marca cara em oferta — e mesmo assim de forma natural.
-2. PLATAFORMA EXATA: A plataforma deste link é "{plataforma}". NUNCA mencione "Shopee" nos textos de TikTok/Instagram se a plataforma for "{plataforma}".
-3. PROIBIDO CLICHÊS ROBÓTICOS: Nunca use "Olha o que achei para facilitar", "Sabe aquele produto que vale cada centavo?", "Design funcional e excelente acabamento", "Produto imperdível", "Vibe", "Stans".
-4. ANTI-VIOLAÇÃO: Nunca faça promessas médicas, de cura ou resultado clínico garantido. Respeite: {aviso_seguranca}
+PROIBIÇÕES E REGRAS:
+1. NUNCA mencione "Shopee" se a PLATAFORMA DE ORIGEM for "{plataforma}" (se for TikTok Shop, trate 100% como achado do TikTok Shop / sacolinha laranja; só fale Shopee se a plataforma for Shopee).
+2. NÃO repita muletas de preço como "sem gastar uma fortuna" ou "custo-benefício" quando não fizer sentido para o item; foque em {angulo_copy} e só cite preço/economia quando combinar de verdade com o produto.
+3. PROIBIDO usar frases bobas ou clichês robóticos como: "Olha o que achei para facilitar", "Sabe aquele produto que vale cada centavo?", "Design funcional e excelente acabamento", "Produto imperdível", "Vibe", "Stans".
+4. ANTI-VIOLAÇÃO TIKTOK: Nunca faça promessas médicas, de cura, tratamento clínico ou resultados garantidos/milagrosos. Respeite: {aviso_seguranca}
 
 DADOS DO PRODUTO:
 - Produto: '{nome_longo}'
-- Nome Curto: '{nome_curto}'
-- Ângulo Principal: {angulo_copy}
-- Plataforma: {plataforma}
+- Plataforma de Origem: {plataforma}
 - Link: {link}
-- Categoria: {categoria}
-- Tags sugeridas: {tags}
+- Categoria / Pasta: {categoria}
+- Tags permitidas: {tags}
 
-INSTRUÇÕES POR CAMPO:
-1. TIK_TITULO: Gancho curto para abrir o vídeo (máx 55 caracteres), focado no uso/benefício real do produto, sem falar de "fortuna".
-2. TIK_LEGENDA: Legenda conversacional para TikTok destacando por que esse item é útil/legal na prática + chamada para {cta_tiktok} + {tags}.
-3. INSTA_TITULO: Headline limpa para capa de Reels ou carrossel.
-4. INSTA_LEGENDA: Legenda direta e envolvente para Instagram + chamada para {cta_insta} + {tags}.
-5. PIN_TITULO: Título otimizado para SEO de busca no Pinterest (60 a 95 caracteres), escrito exatamente como alguém pesquisa no Google/Pinterest (ex: "Tênis Feminino Olympikus Acqua Leve para Caminhada e Dia a Dia"), SEM colocar "(TikTok Shop)" ou "(Shopee)" no título.
-6. PIN_DESCRICAO: Descrição rica para SEO no Pinterest (700 a 850 caracteres). Estruture com: (a) apresentação clara do produto e para quem serve, (b) principais características e benefícios práticos no uso diário, (c) ideias de uso/combinação e (d) chamada limpa com o link {link} e palavras-chave/hashtags {tags}.
-7. SHP_LEGENDA: Legenda magnética para Shopee Vídeo com gancho curto + link {link} + 2 hashtags relevantes. REGRA RÍGIDA: o texto inteiro (incluindo espaços, link e hashtags) DEVE ter entre 110 e 145 caracteres (NUNCA passe de 148 caracteres e NUNCA deixe sem hashtags).
-8. PROMPT_IA: Prompt detalhado em inglês (vertical 9:16) para gerar vídeo UGC realista de uso do produto '{nome_longo}', mantendo 100% da aparência, cores, logos e formato idênticos ao original.
+COMO ESTRUTURAR A COPY:
+- Gancho (0-3s): Ataque uma situação real da rotina ou mostre o benefício principal do produto de forma direta.
+- Corpo: Explique em linguagem falada e natural por que esse item específico funciona na prática sem parecer texto de catálogo.
+- CTA: Chamada clara para {cta_tiktok} (TikTok) ou {cta_insta} (Instagram).
+
+GERE OS 8 CAMPOS ABAIXO:
+1. TIK_TITULO: Gancho viral curto para abrir o vídeo no TikTok/Reels (máximo 55 caracteres).
+2. TIK_LEGENDA: Legenda estilo criador real para TikTok, chamando para {cta_tiktok} e fechando com: {tags}.
+3. INSTA_TITULO: Headline forte para capa de Reels ou primeiro card de carrossel no Instagram.
+4. INSTA_LEGENDA: Legenda persuasiva e fluida para Instagram + chamada para {cta_insta} + {tags}.
+5. PIN_TITULO: Título limpo e forte para SEO no Pinterest (até 100 caracteres), focado em como o público busca o produto, sem parênteses robóticos de plataforma.
+6. PIN_DESCRICAO: Descrição completa para SEO no Pinterest (700 a 850 caracteres), detalhando especificações, situações de uso, benefício prático, link direto {link} e tags: {tags}.
+7. SHP_LEGENDA: Legenda curta, rápida e chamativa para Shopee Vídeo (o produto JÁ vai anexado no vídeo, então NÃO coloque link/URL!). Combine frase chamativa + hashtags relevantes até no máximo 150 caracteres no total.
+8. PROMPT_IA: Prompt detalhado em inglês (formato vertical 9:16) para gerar vídeo UGC de experimentação/uso real/narração com avatar do produto '{nome_longo}' no dia a dia, mantendo 100% da aparência, cores, logos e formato do produto idênticos ao original, sem promessas enganosas. Não inclua "peeling off protective film" nem tela em tampa traseira, e finalize indicando que textos na tela ou narração/fala devem ser em Português do Brasil (pt-BR).
 
 Responda EXATAMENTE no formato CHAVE: VALOR (cada chave iniciando uma linha):
 TIK_TITULO: ...
@@ -725,22 +750,22 @@ PROMPT_IA: ..."""
 
         if campos["TIK_TITULO"] and campos["PIN_DESCRICAO"]:
           shp_ok = campos["SHP_LEGENDA"].strip()
-          # Garante que tenha hashtag, link e respeite <= 148 caracteres
           if (
               not shp_ok
-              or len(shp_ok) > 148
+              or len(shp_ok) > 150
               or "#" not in shp_ok
-              or "http" not in shp_ok
+              or "http" in shp_ok.lower()
           ):
-            shp_ok = montar_legenda_curta_150(
-                nome_curto,
-                beneficio_curto or nome_curto,
-                link,
-                tags_finais,
+            shp_ok = montar_legenda_shopee_video(
+                nome_curto, beneficio_curto, tags_finais
             )
 
+          prompt_ok = finalizar_prompt_video(
+              campos["PROMPT_IA"] if campos["PROMPT_IA"] else prompt_fallback_ia
+          )
+
           return (
-              f"IA Contextual ({plataforma} | {modelo_nome}) 🤖",
+              f"IA Estratégica ({plataforma} | {modelo_nome}) 🤖",
               campos["TIK_TITULO"],
               campos["TIK_LEGENDA"],
               campos["INSTA_TITULO"],
@@ -748,47 +773,41 @@ PROMPT_IA: ..."""
               campos["PIN_TITULO"],
               campos["PIN_DESCRICAO"],
               shp_ok,
-              campos["PROMPT_IA"] if campos["PROMPT_IA"] else prompt_fallback_ia,
+              prompt_ok,
           )
       except Exception as e:
         erro_ia_detalhe = str(e)
         continue
 
-  # --- MOTOR OFFLINE CONTEXTUAL (SEM MULETA DE PREÇO) ---
-  tik_tit = f"Na prática: {nome_curto}"
+  tik_tit = f"Olha como fica no uso: {nome_curto}"
   tik_leg = (
-      f"{destaque} Para quem busca {angulo_copy}, o {nome_curto} encaixa"
-      f" muito bem no dia a dia. Confere os detalhes {cta_tiktok} 👇\n{link}\n\n{tags}"
+      f"Para quem quer {angulo_copy}, o {nome_curto} entra na rotina com"
+      f" {destaque.lower()} Acesso direto {cta_tiktok} 👇\n{link}\n\n{tags}"
   )
 
-  insta_tit = f"Testando na rotina: {nome_curto}"
+  insta_tit = f"Na prática: {nome_curto}"
   insta_leg = (
-      f"Direto ao ponto sobre o {nome_curto}:\n\n"
-      f"{destaque} Um item pensado para entregar {angulo_copy} sem"
-      f" complicação. Veja mais {cta_insta}.\n\n{tags}"
+      f"Sem promessa exagerada — só o que entrega no dia a dia.\n\n"
+      f"O {nome_curto} faz sentido quando o foco é {angulo_copy}. Detalhes e"
+      f" disponibilidade {cta_insta}.\n\n{tags}"
   )
 
-  pin_tit = f"{nome_longo} — Características, Uso Diário e Onde Encontrar"
+  pin_tit = f"{nome_curto} - Especificações e Uso Diário ({plataforma})"
   pin_desc = (
-      f"Descubra tudo sobre {nome_longo} na categoria {categoria}. Ideal para"
-      f" quem procura {angulo_copy}, este modelo se destaca pela praticidade"
-      f" no uso cotidiano: {destaque}\n\n"
-      "Antes de escolher, confira as especificações, variações disponíveis e"
-      f" detalhes completos diretamente na página oficial ({plataforma}):"
-      f" {link}\n\n"
-      f"Salve este Pin na sua pasta de {categoria} para consultar depois.\n\n{tags}"
+      f"Guia rápido sobre {nome_longo} na pasta {categoria}. Veja como o item"
+      " se comporta no uso cotidiano e avalie se encaixa no seu objetivo"
+      " antes de comprar. Informações e link direto em"
+      f" {plataforma}: {link}\n\n"
+      f"Curadoria Achados do Felipe.\n\n{tags}"
   )
 
-  shp_leg = montar_legenda_curta_150(
-      nome_curto, beneficio_curto or nome_curto, link, tags_finais
-  )
-
-  prompt_ia = prompt_fallback_ia
+  shp_leg = montar_legenda_shopee_video(nome_curto, beneficio_curto, tags_finais)
+  prompt_ia = finalizar_prompt_video(prompt_fallback_ia)
   motivo_fallback = (
       f" | Motivo IA: {erro_ia_detalhe[:120]}" if erro_ia_detalhe else ""
   )
   estrategia_final = (
-      f"Motor Offline Contextual ({plataforma}){motivo_fallback} | {insight}"
+      f"Motor Offline ({plataforma}){motivo_fallback} | {insight}"
   )
 
   return (
@@ -952,10 +971,10 @@ elif menu == "📋 Pendentes":
         st.markdown("**Instagram Legenda**")
         st.code(row.get("insta_legenda") or "", language="text")
 
-        st.markdown("**Pinterest Título (SEO)**")
+        st.markdown("**Pinterest Título**")
         st.code(row.get("pin_titulo") or "", language="text")
 
-        st.markdown("**Pinterest Descrição SEO (~800 caracteres)**")
+        st.markdown("**Pinterest Descrição SEO (Rica, ~800 caracteres)**")
         st.code(row.get("pin_descricao") or "", language="text")
 
         shp_txt = row.get("shp_legenda") or ""
@@ -1037,7 +1056,7 @@ elif menu == "📦 Catálogo":
         cerebro.setdefault("categorias_e_regras", {})[categoria_final] = {
             "tags_obrigatorias": [
                 "#achados",
-                "#dicasdodia",
+                "#dicasdecompras",
                 f"#{categoria_final.lower().replace(' ', '')}",
             ],
         }
@@ -1096,8 +1115,8 @@ elif menu == "🧠 Treinamento":
 elif menu == "🧬 Auto-Evolução":
   st.markdown("### 🧬 Painel de Auto-Evolução")
   st.info(
-      "Módulo ativo: Sincronização em nuvem via GitHub API, copy contextual"
-      " sem muleta de preço e legenda curta com hashtags."
+      "Módulo ativo: Sincronização em nuvem via GitHub API, tags, plataformas e"
+      " grupos."
   )
 
 elif menu == "📊 Dashboard":
