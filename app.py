@@ -2,13 +2,15 @@
 """
 Achados do Felipe - Dashboard Oficial (app.py)
 Autor: Felipe de Oliveira Gonçalves (@achadosfelipe01)
-Persistência em Nuvem via GitHub API + Copy Contextual + Tradução & Ajuste de Prompt
+Persistência em Nuvem via GitHub API + Controle por Canal + Estúdio de Vídeo Híbrido
 """
 
 import base64
+import io
 import json
 import os
 import re
+import tempfile
 import pandas as pd
 import streamlit as st
 
@@ -16,6 +18,28 @@ try:
   import requests
 except Exception:
   requests = None
+
+# Dependências opcionais para o Estúdio de Vídeo Local (custo zero)
+PIL_DISPONIVEL = False
+try:
+  from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+  PIL_DISPONIVEL = True
+except Exception:
+  pass
+
+MOVIEPY_DISPONIVEL = False
+try:
+  import numpy as np
+
+  try:
+    from moviepy import VideoClip
+  except Exception:
+    from moviepy.editor import VideoClip
+  MOVIEPY_DISPONIVEL = True
+except Exception:
+  pass
+
 
 # --- CONFIGURAÇÃO DA PÁGINA E CSS ---
 st.set_page_config(
@@ -175,8 +199,11 @@ def salvar_banco(dados, msg="Atualiza banco_achados.json"):
 def carregar_cerebro(forcar_nuvem=False):
   padrao = {
       "configuracao_geral": {
-          "versao": "26.0",
-          "objetivo": "Matriz de inteligência de conteúdo contextual",
+          "versao": "27.0",
+          "objetivo": (
+              "Matriz de inteligência de conteúdo contextual, controle por canal"
+              " e estúdio híbrido"
+          ),
       },
       "categorias_e_regras": {
           "Utilidades para Casa": {
@@ -248,6 +275,7 @@ menu = st.radio(
     [
         "🎬 Gerar",
         "📋 Pendentes",
+        "🎥 Estúdio Mídia",
         "📦 Catálogo",
         "🧠 Treinamento",
         "🧬 Auto-Evolução",
@@ -372,9 +400,9 @@ def traduzir_prompt_para_ptbr(prompt_en):
         continue
   return (
       "Tradução resumida (modo offline): Vídeo vertical 9:16 com estética"
-      " UGC realista, foco no uso do produto no dia a dia, sem película"
-      " falsa ou giro indevido, e com textos/narração em português do Brasil"
-      " (pt-BR)."
+      " UGC realista, foco no uso/movimento contínuo do produto no dia a"
+      " dia, sem película falsa ou giro indevido, e com textos/narração em"
+      " português do Brasil (pt-BR)."
   )
 
 
@@ -401,6 +429,7 @@ Ajuste solicitado pelo criador:
 Regras:
 - Mantenha o prompt final em inglês, claro e pronto para geradores de vídeo (como Google Flow).
 - Nunca inclua "peeling off protective film" nem tela em tampa traseira.
+- Garanta movimento contínuo e natural (nunca slide estático).
 - Garanta no final: "Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in Brazilian Portuguese (pt-BR)."
 - Em seguida, forneça a tradução completa e natural em Português do Brasil.
 
@@ -738,6 +767,7 @@ def gerar_textos_hibridos(
     aviso_seguranca="",
     angulo_copy="",
     beneficio_curto="",
+    estilo_video="Automático (IA decide conforme o produto)",
     usar_ia_forcado=False,
 ):
   plataforma = detectar_plataforma(link)
@@ -768,6 +798,30 @@ def gerar_textos_hibridos(
       tags_finais.append(t)
   tags = " ".join(tags_finais[:5])
 
+  diretriz_estilo_video = (
+      "Avalie se o produto pede formato curto direto (7–10s) ou estrutura com"
+      " mais cenas/cortes (para montagem de ~15s quando aplicável, como"
+      " notebooks/eletrônicos/kits)."
+  )
+  if "Avatar" in estilo_video:
+    diretriz_estilo_video = (
+        "Crie a cena com um apresentador/avatar brasileiro natural falando"
+        " para a câmera em pt-BR e demonstrando o produto em uso real."
+    )
+  elif "Movimento" in estilo_video:
+    diretriz_estilo_video = (
+        "Foque 100% no produto em movimento contínuo (smooth dynamic camera"
+        " push-in, macro close-up on details and textures, realistic lighting),"
+        " sem pessoa falando e SEM parecer slide estático (para evitar"
+        " restrição do TikTok)."
+    )
+  elif "Multi-Cenas" in estilo_video:
+    diretriz_estilo_video = (
+        "Estruture em 2 a 3 cortes limpos (Two/Three clean cuts: tomada geral,"
+        " detalhe/uso prático e fechamento) para montagem de vídeo mais"
+        " completo (~15s)."
+    )
+
   erro_ia_detalhe = ""
   if usar_ia_forcado and IA_DISPONIVEL:
     prompt = f"""Você é o estrategista sênior de conteúdo do canal "Achados do Felipe" (Felipe de Oliveira Gonçalves).
@@ -785,6 +839,7 @@ DADOS DO PRODUTO:
 - Link: {link}
 - Categoria / Pasta: {categoria}
 - Tags permitidas: {tags}
+- Diretriz de Estilo de Vídeo: {diretriz_estilo_video}
 
 COMO ESTRUTURAR A COPY:
 - Gancho (0-3s): Ataque uma situação real da rotina ou mostre o benefício principal do produto de forma direta.
@@ -799,7 +854,7 @@ GERE OS 9 CAMPOS ABAIXO:
 5. PIN_TITULO: Título limpo e forte para SEO no Pinterest (até 100 caracteres), focado em como o público busca o produto, sem parênteses robóticos de plataforma.
 6. PIN_DESCRICAO: Descrição completa para SEO no Pinterest (700 a 850 caracteres), detalhando especificações, situações de uso, benefício prático, link direto {link} e tags: {tags}.
 7. SHP_LEGENDA: Legenda curta, rápida e chamativa para Shopee Vídeo (o produto JÁ vai anexado no vídeo, então NÃO coloque link/URL!). Combine frase chamativa + hashtags relevantes até no máximo 150 caracteres no total.
-8. PROMPT_IA: Avalie se o produto pede formato curto direto (7–10s) ou estrutura com mais cenas/cortes (para montagem de ~15s quando aplicável, como notebooks/eletrônicos/kits). Escreva o prompt detalhado em inglês (formato vertical 9:16) para vídeo UGC / narração com avatar do produto '{nome_longo}', mantendo 100% da aparência, cores, logos e formato do produto idênticos ao original. Nunca inclua "peeling off protective film" nem tela em tampa traseira, e finalize com: "Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in natural Brazilian Portuguese (pt-BR)."
+8. PROMPT_IA: Escreva o prompt detalhado em inglês (formato vertical 9:16) seguindo a Diretriz de Estilo de Vídeo acima para o produto '{nome_longo}', mantendo 100% da aparência, cores, logos e formato do produto idênticos ao original e movimento real contínuo (nunca slide parado). Nunca inclua "peeling off protective film" nem tela em tampa traseira, e finalize com: "Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in natural Brazilian Portuguese (pt-BR)."
 9. TRADUCAO_PROMPT: Tradução clara e fiel em Português do Brasil do PROMPT_IA para o criador entender facilmente o que acontece na cena.
 
 Responda EXATAMENTE no formato CHAVE: VALOR (cada chave iniciando uma linha):
@@ -926,6 +981,170 @@ TRADUCAO_PROMPT: ..."""
   )
 
 
+# --- GERADOR LOCAL DE VÍDEO VERTICAL 9:16 COM MOVIMENTO REAL (CUSTO ZERO) ---
+def _quebrar_linhas_texto(texto, max_chars=26):
+  palavras = (texto or "").split()
+  linhas = []
+  atual = ""
+  for p in palavras:
+    if len(atual) + len(p) + 1 <= max_chars:
+      atual = f"{atual} {p}".strip()
+    else:
+      if atual:
+        linhas.append(atual)
+      atual = p
+  if atual:
+    linhas.append(atual)
+  return linhas[:4]
+
+
+def gerar_video_local_dinamico(
+    arquivos_imagem,
+    texto_gancho,
+    texto_legenda_tela,
+    duracao_por_foto=4.0,
+    fps=24,
+):
+  """
+  Gera vídeo MP4 vertical 9:16 (720x1280) com zoom/pan suave contínuo (anti-slide estático),
+  gancho no topo e legenda embaixo, usando apenas CPU/Python sem custo de API.
+  """
+  if not (PIL_DISPONIVEL and MOVIEPY_DISPONIVEL):
+    return None, (
+        "Bibliotecas Pillow/MoviePy não instaladas neste ambiente. Use o"
+        " prompt para Google Flow/YouTube Create ou adicione `moviepy` e"
+        " `pillow` no requirements.txt."
+    )
+
+  largura, altura = 720, 1280
+  imagens_base = []
+  for arq in arquivos_imagem:
+    img = Image.open(arq).convert("RGB")
+    imagens_base.append(img)
+
+  if not imagens_base:
+    return None, "Envie pelo menos 1 imagem do produto."
+
+  try:
+    fonte_topo = ImageFont.truetype(
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 40
+    )
+    fonte_base = ImageFont.truetype(
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34
+    )
+  except Exception:
+    fonte_topo = ImageFont.load_default()
+    fonte_base = ImageFont.load_default()
+
+  linhas_topo = _quebrar_linhas_texto(texto_gancho, max_chars=24)
+  linhas_base = _quebrar_linhas_texto(texto_legenda_tela, max_chars=28)
+
+  total_fotos = len(imagens_base)
+  duracao_total = total_fotos * duracao_por_foto
+
+  def make_frame(t):
+    idx = min(int(t // duracao_por_foto), total_fotos - 1)
+    progresso = (t - idx * duracao_por_foto) / duracao_por_foto
+    img_orig = imagens_base[idx]
+
+    # Fundo desfocado / preenchido + produto central com zoom progressivo contínuo
+    fundo = ImageOps.fit(img_orig, (largura, altura), method=Image.Resampling.BILINEAR)
+    # Escurece suavemente o fundo para destacar o produto
+    fundo = Image.blend(fundo, Image.new("RGB", (largura, altura), (18, 18, 18)), 0.65)
+
+    # Zoom suave alternando entrada (1.0 -> 1.16) e saída (1.16 -> 1.0)
+    if idx % 2 == 0:
+      fator_zoom = 1.0 + 0.16 * progresso
+    else:
+      fator_zoom = 1.16 - 0.16 * progresso
+
+    box_w = int(640 * fator_zoom)
+    box_h = int(640 * fator_zoom)
+    produto_fit = ImageOps.contain(img_orig, (box_w, box_h), method=Image.Resampling.BILINEAR)
+
+    # Pan horizontal leve para dar sensação de câmera na mão
+    desloc_x = int(14 * np.sin(progresso * np.pi))
+    pos_x = (largura - produto_fit.width) // 2 + desloc_x
+    pos_y = (altura - produto_fit.height) // 2
+    fundo.paste(produto_fit, (pos_x, pos_y))
+
+    draw = ImageDraw.Draw(fundo)
+
+    # Tarja superior (Gancho)
+    if linhas_topo:
+      y_top = 110
+      for linha in linhas_topo:
+        bbox = draw.textbbox((0, 0), linha, font=fonte_topo)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        x_txt = (largura - tw) // 2
+        draw.rounded_rectangle(
+            [x_txt - 22, y_top - 10, x_txt + tw + 22, y_top + th + 14],
+            radius=14,
+            fill=(255, 69, 0),
+        )
+        draw.text((x_txt, y_top), linha, font=fonte_topo, fill=(255, 255, 255))
+        y_top += th + 28
+
+    # Legenda inferior dinâmica (aparece progressivamente conforme o tempo)
+    if linhas_base:
+      qtd_visivel = max(1, int(np.ceil((t / max(duracao_total, 0.1)) * len(linhas_base))))
+      visiveis = linhas_base[:qtd_visivel]
+      y_bot = altura - 260
+      for linha in visiveis:
+        bbox = draw.textbbox((0, 0), linha, font=fonte_base)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        x_txt = (largura - tw) // 2
+        draw.rounded_rectangle(
+            [x_txt - 20, y_bot - 8, x_txt + tw + 20, y_bot + th + 12],
+            radius=12,
+            fill=(0, 0, 0),
+        )
+        draw.text((x_txt, y_bot), linha, font=fonte_base, fill=(255, 255, 255))
+        y_bot += th + 24
+
+    return np.array(fundo)
+
+  tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
+  tmp_path = tmp_file.name
+  tmp_file.close()
+
+  clip = VideoClip(make_frame, duration=duracao_total)
+  clip.write_videofile(
+      tmp_path,
+      fps=fps,
+      codec="libx264",
+      audio=False,
+      preset="ultrafast",
+      logger=None,
+  )
+  clip.close()
+
+  with open(tmp_path, "rb") as f:
+    video_bytes = f.read()
+  try:
+    os.remove(tmp_path)
+  except Exception:
+    pass
+
+  return video_bytes, ""
+
+
+def _resumo_canais_badge(row):
+  canais = row.get("canais_postados") or {}
+  mapa = [
+      ("Shopee", "SHP"),
+      ("TikTok", "TIK"),
+      ("Instagram", "IG"),
+      ("Pinterest", "PIN"),
+  ]
+  marcados = [sigla for nome, sigla in mapa if canais.get(nome)]
+  if not marcados:
+    return "Nenhum canal marcado"
+  return "Postado: " + " • ".join(marcados)
+
+
 # ==========================================
 # TELAS DO SISTEMA
 # ==========================================
@@ -955,6 +1174,16 @@ if menu == "🎬 Gerar":
       }
       escolha_label = st.selectbox(
           "Selecione o Produto", list(opcoes_map.keys())
+      )
+
+      estilo_video_escolhido = st.selectbox(
+          "Estilo de Vídeo Sugerido para o Prompt:",
+          [
+              "Automático (IA decide conforme o produto)",
+              "Avatar / Pessoa falando em pt-BR (UGC)",
+              "Produto em movimento / Zoom dinâmico sem fala (Anti-slide)",
+              "Multi-Cenas / 2 a 3 cortes limpos (~15s)",
+          ],
       )
 
       modo_gen = "⚡ Motor Offline Profissional"
@@ -1016,6 +1245,7 @@ if menu == "🎬 Gerar":
               aviso_seguranca=aviso_seg,
               angulo_copy=angulo_cp,
               beneficio_curto=benef_curto,
+              estilo_video=estilo_video_escolhido,
               usar_ia_forcado=usar_ia,
           )
 
@@ -1036,6 +1266,13 @@ if menu == "🎬 Gerar":
               "prompt_ia": prompt_ia,
               "traducao_prompt": traducao_ia,
               "prompt_aprovado": False,
+              "canais_postados": {
+                  "Shopee": False,
+                  "TikTok": False,
+                  "Instagram": False,
+                  "Pinterest": False,
+              },
+              "link_secundario": "",
               "status": "Pendente 🟡",
           })
           banco["conteudos"] = lista_conteudos
@@ -1047,47 +1284,124 @@ if menu == "🎬 Gerar":
     st.info("Catálogo vazio ou todos os produtos já gerados!")
 
 elif menu == "📋 Pendentes":
-  st.markdown("### 📋 Central de Pendentes (Com Cópia Nativa em Cada Bloco)")
+  st.markdown("### 📋 Central de Pendentes e Controle por Canal")
   mapa_produtos = {p.get("id"): p for p in lista_produtos}
 
-  if lista_conteudos:
-    for row in sorted(
-        lista_conteudos, key=lambda x: x.get("id", 0), reverse=True
-    ):
+  filtro_pendentes = st.selectbox(
+      "Filtrar visualização:",
+      [
+          "Todos os itens",
+          "Falta postar na Shopee",
+          "Falta postar no TikTok",
+          "Somente Pendentes 🟡",
+          "Somente Concluídos ✔️",
+      ],
+  )
+
+  itens_ordenados = sorted(
+      lista_conteudos, key=lambda x: x.get("id", 0), reverse=True
+  )
+  itens_filtrados = []
+  for item in itens_ordenados:
+    canais = item.get("canais_postados") or {}
+    st_str = str(item.get("status", ""))
+    if filtro_pendentes == "Falta postar na Shopee" and canais.get("Shopee"):
+      continue
+    if filtro_pendentes == "Falta postar no TikTok" and canais.get("TikTok"):
+      continue
+    if filtro_pendentes == "Somente Pendentes 🟡" and "Concluído" in st_str:
+      continue
+    if filtro_pendentes == "Somente Concluídos ✔️" and "Concluído" not in st_str:
+      continue
+    itens_filtrados.append(item)
+
+  if itens_filtrados:
+    for row in itens_filtrados:
       prod_info = mapa_produtos.get(row.get("produto_id"), {})
       nome_p = prod_info.get("nome_curto", "Produto")
       nome_longo_p = prod_info.get("nome", nome_p)
+      plat_origem = detectar_plataforma(prod_info.get("link_afiliado", ""))
       status_ico = (
           "✔️ Concluído"
           if "Concluído" in str(row.get("status", ""))
           else "🟡 Pendente"
       )
+      badge_canais = _resumo_canais_badge(row)
       aprov_badge = (
-          " | Prompt Aprovado ✅" if row.get("prompt_aprovado") else ""
+          " | Prompt ✅" if row.get("prompt_aprovado") else ""
       )
 
       with st.expander(
-          f"[{status_ico}] {nome_p} (ID: {row.get('id')}){aprov_badge}"
+          f"[{status_ico}] {nome_p} ({plat_origem}) — {badge_canais}{aprov_badge}"
       ):
         st.info(f"💡 {row.get('estrategia_ia', '')}")
 
+        # --- CHECKLIST DE PUBLICAÇÃO POR CANAL ---
+        st.markdown("**📌 Controle de Publicação (Marque onde já postou):**")
+        canais_atuais = row.get("canais_postados") or {
+            "Shopee": False,
+            "TikTok": False,
+            "Instagram": False,
+            "Pinterest": False,
+        }
+        cc1, cc2, cc3, cc4 = st.columns(4)
+        with cc1:
+          chk_shp = st.checkbox(
+              "Shopee",
+              value=bool(canais_atuais.get("Shopee")),
+              key=f"chk_shp_{row['id']}",
+          )
+        with cc2:
+          chk_tik = st.checkbox(
+              "TikTok",
+              value=bool(canais_atuais.get("TikTok")),
+              key=f"chk_tik_{row['id']}",
+          )
+        with cc3:
+          chk_ig = st.checkbox(
+              "Instagram",
+              value=bool(canais_atuais.get("Instagram")),
+              key=f"chk_ig_{row['id']}",
+          )
+        with cc4:
+          chk_pin = st.checkbox(
+              "Pinterest",
+              value=bool(canais_atuais.get("Pinterest")),
+              key=f"chk_pin_{row['id']}",
+          )
+
+        link_sec = st.text_input(
+            "Link cruzado / Observação (ex: link equivalente no TikTok ou"
+            " Shopee, se existir):",
+            value=row.get("link_secundario", ""),
+            key=f"link_sec_{row['id']}",
+        )
+
+        if st.button(
+            "Salvar Controle de Canais 💾", key=f"save_canais_{row['id']}"
+        ):
+          for item in lista_conteudos:
+            if item.get("id") == row.get("id"):
+              item["canais_postados"] = {
+                  "Shopee": chk_shp,
+                  "TikTok": chk_tik,
+                  "Instagram": chk_ig,
+                  "Pinterest": chk_pin,
+              }
+              item["link_secundario"] = link_sec.strip()
+          banco["conteudos"] = lista_conteudos
+          salvar_banco(
+              banco, msg=f"Atualiza canais postados roteiro #{row['id']}"
+          )
+          st.success("Controle de canais atualizado na nuvem!")
+          st.rerun()
+
+        st.markdown("---")
         st.markdown("**TikTok Gancho**")
         st.code(row.get("tik_titulo_video") or "", language="text")
 
         st.markdown("**TikTok Legenda**")
         st.code(row.get("tik_legenda") or "", language="text")
-
-        st.markdown("**Instagram Capa / Título**")
-        st.code(row.get("insta_titulo_video") or "", language="text")
-
-        st.markdown("**Instagram Legenda**")
-        st.code(row.get("insta_legenda") or "", language="text")
-
-        st.markdown("**Pinterest Título**")
-        st.code(row.get("pin_titulo") or "", language="text")
-
-        st.markdown("**Pinterest Descrição SEO (Rica, ~800 caracteres)**")
-        st.code(row.get("pin_descricao") or "", language="text")
 
         shp_txt = row.get("shp_legenda") or ""
         st.markdown(f"**Legenda Curta Shopee ({len(shp_txt)}/150 caracteres)**")
@@ -1143,6 +1457,19 @@ elif menu == "📋 Pendentes":
             salvar_banco(banco, msg=f"Aprova prompt roteiro #{row['id']}")
             st.rerun()
 
+        with st.expander("Ver textos de Instagram e Pinterest (Opcional)"):
+          st.markdown("**Instagram Capa / Título**")
+          st.code(row.get("insta_titulo_video") or "", language="text")
+
+          st.markdown("**Instagram Legenda**")
+          st.code(row.get("insta_legenda") or "", language="text")
+
+          st.markdown("**Pinterest Título**")
+          st.code(row.get("pin_titulo") or "", language="text")
+
+          st.markdown("**Pinterest Descrição SEO (Rica, ~800 caracteres)**")
+          st.code(row.get("pin_descricao") or "", language="text")
+
         st.markdown("---")
         c1, c2 = st.columns(2)
         with c1:
@@ -1161,7 +1488,86 @@ elif menu == "📋 Pendentes":
             salvar_banco(banco, msg=f"Exclui roteiro #{row['id']}")
             st.rerun()
   else:
-    st.info("Nenhum conteúdo pendente.")
+    st.info("Nenhum conteúdo encontrado para este filtro.")
+
+elif menu == "🎥 Estúdio Mídia":
+  st.markdown("### 🎥 Estúdio de Vídeo & Mídia Híbrido (Google Flow + Local)")
+  st.caption(
+      "Cenário completo para produzir vídeos verticais 9:16: monte vídeos"
+      " dinâmicos gratuitamente a partir das fotos ou prepare cenas e"
+      " prompts prontos para Google Flow / YouTube Create."
+  )
+
+  mapa_produtos = {p.get("id"): p for p in lista_produtos}
+  opcoes_estudio = {}
+  for c in sorted(lista_conteudos, key=lambda x: x.get("id", 0), reverse=True):
+    p_info = mapa_produtos.get(c.get("produto_id"), {})
+    opcoes_estudio[
+        f"#{c.get('id')} - {p_info.get('nome_curto', 'Produto')}"
+    ] = (c, p_info)
+
+  if opcoes_estudio:
+    sel_est = st.selectbox(
+        "Carregar roteiro do banco para o Estúdio:", list(opcoes_estudio.keys())
+    )
+    roteiro_sel, prod_sel = opcoes_estudio[sel_est]
+
+    col_e1, col_e2 = st.columns(2)
+    with col_e1:
+      st.markdown("#### 1️⃣ Camada Externa / IA (Google Flow & CapCut)")
+      st.code(roteiro_sel.get("prompt_ia") or "", language="text")
+      st.caption("Tradução rápida para conferir antes de gerar:")
+      st.info(
+          roteiro_sel.get("traducao_prompt")
+          or traduzir_prompt_para_ptbr(roteiro_sel.get("prompt_ia") or "")
+      )
+
+    with col_e2:
+      st.markdown(
+          "#### 2️⃣ Montador Local 9:16 com Movimento Contínuo (Custo Zero)"
+      )
+      st.caption(
+          "Aplica zoom/pan contínuo suave (anti-slide estático), gancho no"
+          " topo e legenda queimada embaixo sem gastar créditos de API."
+      )
+      fotos_up = st.file_uploader(
+          "Suba de 1 a 4 fotos do produto:",
+          type=["png", "jpg", "jpeg", "webp"],
+          accept_multiple_files=True,
+      )
+      gancho_vid = st.text_input(
+          "Texto do Gancho (Topo do vídeo):",
+          value=roteiro_sel.get("tik_titulo_video") or "",
+      )
+      legenda_vid = st.text_area(
+          "Legenda dinâmica na tela (Parte inferior):",
+          value=prod_sel.get("destaques") or "",
+      )
+      seg_foto = st.slider(
+          "Duração por cena (segundos):", min_value=2.5, max_value=6.0, value=4.0, step=0.5
+      )
+
+      if st.button("Renderizar Vídeo MP4 Dinâmico (9:16) 🎬"):
+        if not fotos_up:
+          st.error("Envie pelo menos 1 foto do produto para renderizar.")
+        else:
+          with st.spinner("Renderizando vídeo vertical 9:16 com movimento..."):
+            vid_bytes, err_vid = gerar_video_local_dinamico(
+                fotos_up, gancho_vid, legenda_vid, duracao_por_foto=seg_foto
+            )
+            if err_vid:
+              st.warning(err_vid)
+            elif vid_bytes:
+              st.success("Vídeo pronto!")
+              st.video(vid_bytes)
+              st.download_button(
+                  "Baixar Vídeo MP4 9:16 ⬇️",
+                  data=vid_bytes,
+                  file_name=f"achados_{roteiro_sel.get('id')}.mp4",
+                  mime="video/mp4",
+              )
+  else:
+    st.info("Gere pelo menos um roteiro em `🎬 Gerar` para usar o Estúdio.")
 
 elif menu == "📦 Catálogo":
   st.markdown("### 📦 Catálogo de Produtos e Grupos do Pinterest")
@@ -1274,14 +1680,28 @@ elif menu == "🧠 Treinamento":
 elif menu == "🧬 Auto-Evolução":
   st.markdown("### 🧬 Painel de Auto-Evolução")
   st.info(
-      "Módulo ativo: Sincronização GitHub, tradução pt-BR do prompt, ajuste"
-      " sob demanda e aprovação de prompt."
+      "Módulo ativo: Sincronização GitHub, controle de publicação por canal,"
+      " tradução pt-BR do prompt e Estúdio de Mídia Híbrido."
   )
 
 elif menu == "📊 Dashboard":
   st.markdown("### 📊 Dashboard Consolidado")
-  col1, col2 = st.columns(2)
+  total_shp = sum(
+      1
+      for c in lista_conteudos
+      if (c.get("canais_postados") or {}).get("Shopee")
+  )
+  total_tik = sum(
+      1
+      for c in lista_conteudos
+      if (c.get("canais_postados") or {}).get("TikTok")
+  )
+  col1, col2, col3, col4 = st.columns(4)
   with col1:
     st.metric("Total de Produtos", len(lista_produtos))
   with col2:
     st.metric("Roteiros Gerados", len(lista_conteudos))
+  with col3:
+    st.metric("Postados na Shopee", total_shp)
+  with col4:
+    st.metric("Postados no TikTok", total_tik)
