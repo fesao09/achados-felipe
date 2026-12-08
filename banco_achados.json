@@ -238,6 +238,29 @@
       },
       "link_secundario": "",
       "status": "Pendente 🟡"
+    },
+    {
+      "id": 11,
+      "produto_id": 11,
+      "estrategia_ia": "IA Estratégica (Shopee | gemini-2.5-flash) 🤖",
+      "tik_titulo_video": "Pijama do BTS confortável para dormir",
+      "tik_legenda": "Pra quem não abre mão de conforto na hora de dormir e ainda curte K-pop, esse pijama curto é perfeito pra rotina. O tecido é leve e veste super bem. Garanta o seu no link da bio! #achadosshopee #shopeebrasil #achados #dicasdodia #modakpop",
+      "insta_titulo_video": "Pijama K-pop confortável para o dia a dia",
+      "insta_legenda": "Se você quer uma roupa de dormir leve e com a temática do BTS pro seu descanso, esse pijama curto é a escolha certa. Confortável na medida certa pra rotina em casa. Corre no link da bio (oferta na Shopee) pra conferir. #achadosshopee #shopeebrasil #achados #dicasdodia #modakpop",
+      "pin_titulo": "Pijama BTS Kpop Curto Feminino Roupa de Dormir Confortável",
+      "pin_descricao": "Procurando uma roupa de dormir confortável e estilosa para a sua rotina? O pijama BTS Kpop curto feminino é ideal para quem busca leveza e praticidade nas horas de descanso. Feito com material macio e respirável, ele garante noites de sono tranquilas e momentos relaxantes em casa com muito conforto. Perfeito para fãs de K-pop que não abrem mão de vestir o que gostam até na hora de dormir. Fácil de lavar, não pesa no corpo e acompanha os seus momentos de lazer em casa com total liberdade de movimento. Aproveite para garantir o seu e deixar o seu momento de descanso ainda mais agradável. Acesse o link direto e confira os detalhes: https://s.shopee.com.br/8AYH8RrNFe?share_channel_code=1. #achadosshopee #shopeebrasil #achados #dicasdodia #modakpop",
+      "shp_legenda": "Pijama curto do BTS super confortável pra relaxar em casa. Garanta o seu! #achadosshopee #shopeebrasil #achados #dicasdodia #modakpop",
+      "prompt_ia": "Vertical 9:16 video of a young woman trying on and showcasing a short BTS Kpop women's pajama set in a cozy bedroom setting. Continuous real motion as she folds the lightweight fabric, shows the print close-up, and sits on the bed demonstrating the comfortable fit and soft texture for daily sleepwear. Natural lighting, vibrant colors, realistic textures, highly detailed. Any on-screen text, labels, UI elements, or spoken narration/voiceover must be strictly in natural Brazilian Portuguese (pt-BR).",
+      "traducao_prompt": "Vídeo vertical 9:16 de uma jovem experimentando e mostrando um conjunto de pijama curto feminino do BTS Kpop em um quarto aconchegante. Movimento real contínuo enquanto ela dobra o tecido leve, mostra a estampa de perto e senta na cama demonstrando o caimento confortável e a textura macia para o dia a dia. Iluminação natural, cores vibrantes, texturas realistas, altamente detalhado. Qualquer texto na tela, etiquetas, elementos de interface ou narração falada/voz em off devem ser estritamente em português do brasileiro natural (pt-BR).",
+      "prompt_aprovado": false,
+      "canais_postados": {
+        "Shopee": false,
+        "TikTok": false,
+        "Instagram": false,
+        "Pinterest": false
+      },
+      "link_secundario": "",
+      "status": "Pendente 🟡"
     }
   ]
 }
